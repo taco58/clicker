@@ -137,8 +137,11 @@ describe('iClicker attendance runner', () => {
     assert.equal(poll2Answers.length, 1, 'should answer Poll 2 exactly once after state reset');
     assert.equal(poll2Answers[0].detail.choice, 'B');
 
-    assert.equal(webhookPayloads.length, 1);
-    assert.match(webhookPayloads[0].content, /Finished CMPT 120: answered 2 polls/);
+    assert.equal(webhookPayloads.length, 4);
+    assert.match(webhookPayloads[0].content, /^Started CMPT 120/);
+    assert.match(webhookPayloads[1].content, /^Answered poll #1 on CMPT 120: selected "B"/);
+    assert.match(webhookPayloads[2].content, /^Answered poll #2 on CMPT 120: selected "B"/);
+    assert.match(webhookPayloads[3].content, /Finished CMPT 120: answered 2 polls/);
   });
 
   it('captures screenshot, fires Discord alert, and exits with code 1 when auth expires', async () => {

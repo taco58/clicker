@@ -128,6 +128,11 @@ export async function runAttendance(config: Config): Promise<number> {
     let answeredCurrentPoll = false;
     let clickScheduled = false;
 
+    await sendDiscordAlert(
+      config.discordWebhookUrl,
+      `Started ${courseLabel} (choice=${config.targetChoice}, duration=${config.durationMinutes}m)`,
+    );
+
     while (!shuttingDown && Date.now() < endTime) {
       if (await isAuthExpired(page)) {
         return await handleAuthExpired(page, context, config);
@@ -185,6 +190,10 @@ export async function runAttendance(config: Config): Promise<number> {
               answeredCurrentPoll = true;
               console.log(
                 `[attend] Selected "${config.targetChoice}" at ${new Date().toISOString()} (total answered: ${answeredCount})`,
+              );
+              await sendDiscordAlert(
+                config.discordWebhookUrl,
+                `Answered poll #${answeredCount} on ${courseLabel}: selected "${config.targetChoice}"`,
               );
             } else {
               console.log('[attend] Target button disappeared or became selected before click.');
