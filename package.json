@@ -1,0 +1,23 @@
+{
+  "name": "iclicker-bot",
+  "version": "1.0.0",
+  "description": "Headless Playwright automation service for remote iClicker multiple-choice attendance",
+  "main": "dist/attend.js",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "login": "tsx src/login.ts",
+    "start": "node dist/attend.js",
+    "dev": "tsx src/attend.ts",
+    "test": "tsx --test tests/attend.spec.ts"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "playwright": "1.50.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}
