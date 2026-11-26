@@ -1,0 +1,11 @@
+services:
+  bot:
+    build: .
+    shm_size: "1gb"
+    env_file:
+      - .env
+    environment:
+      - TZ=America/Vancouver
+    volumes:
+      - ./user-data:/app/user-data
+      - ./logs:/app/logs
