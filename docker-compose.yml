@@ -1,9 +1,12 @@
 services:
   bot:
     build: .
+    platform: linux/amd64
+    restart: "no"
     shm_size: "1gb"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       - TZ=America/Vancouver
     volumes:
