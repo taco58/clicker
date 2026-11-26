@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock iClicker Session</title>
+    <style>
+      body { font-family: system-ui, sans-serif; padding: 2rem; }
+      button { padding: 0.75rem 1.25rem; margin: 0.25rem; font-size: 1rem; cursor: pointer; }
+      button.selected { background: #2563eb; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <h1 id="course-title">CMPT 120 - Mock Course</h1>
+    <div id="stage"></div>
+
+    <script>
+      const stage = document.getElementById('stage');
+
+      function reportEvent(type, detail) {
+        fetch('/event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type, detail, ts: Date.now() }),
+        }).catch(() => {});
+      }
+
+      function renderJoin() {
+        stage.innerHTML = '<button id="join-btn" type="button">Join Session</button>';
+        document.getElementById('join-btn').addEventListener('click', () => {
+          reportEvent('join', 'Join Session');
+          renderWaiting();
+          setTimeout(() => startPoll(1), 300);
+        });
+      }
+
+      function renderWaiting() {
+        stage.innerHTML = '<p id="waiting">Waiting for instructor to start a poll...</p>';
+      }
+
+      function startPoll(pollNumber) {
+        reportEvent('poll_start', pollNumber);
+        stage.innerHTML = `
+          <div id="poll-container" data-poll="${pollNumber}">
+            <h2>Poll ${pollNumber}</h2>
+            <button type="button" class="mc-btn" aria-pressed="false">A</button>
+            <button type="button" class="mc-btn" aria-pressed="false">B</button>
+            <button type="button" class="mc-btn" aria-pressed="false">C</button>
+            <button type="button" class="mc-btn" aria-pressed="false">D</button>
+          </div>
+        `;
+
+        const buttons = stage.querySelectorAll('.mc-btn');
+        buttons.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            buttons.forEach((b) => {
+              b.classList.remove('selected');
+              b.setAttribute('aria-pressed', 'false');
+            });
+            btn.classList.add('selected');
+            btn.setAttribute('aria-pressed', 'true');
+            reportEvent('answer', { poll: pollNumber, choice: btn.textContent.trim() });
+          });
+        });
+
+        if (pollNumber === 1) {
+          setTimeout(() => {
+            renderWaiting();
+            setTimeout(() => startPoll(2), 600);
+          }, 900);
+        }
+      }
+
+      renderJoin();
+    </script>
+  </body>
+</html>
