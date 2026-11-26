@@ -1,0 +1,205 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { chromium, type BrowserContext, type Page } from 'playwright';
+import { loadConfig, type Config } from './config.js';
+import { sendDiscordAlert } from './notify.js';
+import {
+  findChoiceButton,
+  findCourseElement,
+  findJoinButton,
+  hasAnyMcButtons,
+  isAuthExpired,
+  isButtonSelected,
+} from './selectors.js';
+
+const ICLICKER_COURSES_URL = 'https://student.iclicker.com/#/courses';
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function randomIntInclusive(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+async function handleAuthExpired(
+  page: Page,
+  context: BrowserContext,
+  config: Config,
+): Promise<number> {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const screenshotPath = path.join(config.logsDir, `auth-expired-${timestamp}.png`);
+  await page.screenshot({ path: screenshotPath, fullPage: true }).catch((err) => {
+    console.error('[attend] Failed to capture auth-expired screenshot:', err);
+  });
+
+  console.error(`[attend] Authentication expired. Screenshot saved to ${screenshotPath}`);
+  await sendDiscordAlert(
+    config.discordWebhookUrl,
+    'iClicker session expired — re-run login and sync-auth.sh',
+  );
+  await context.close().catch(() => undefined);
+  return 1;
+}
+
+export async function runAttendance(config: Config): Promise<number> {
+  fs.mkdirSync(config.userDataDir, { recursive: true });
+  fs.mkdirSync(config.logsDir, { recursive: true });
+
+  const courseLabel = config.courseName ?? config.courseUrl ?? 'Unknown Course';
+  console.log(
+    `[attend] Starting session for "${courseLabel}" (choice=${config.targetChoice}, duration=${config.durationMinutes}m)`,
+  );
+
+  const context = await chromium.launchPersistentContext(config.userDataDir, {
+    headless: true,
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[attend] Received ${signal}, closing browser context cleanly...`);
+    await context.close().catch(() => undefined);
+  };
+
+  const onSigint = () => void shutdown('SIGINT');
+  const onSigterm = () => void shutdown('SIGTERM');
+  process.once('SIGINT', onSigint);
+  process.once('SIGTERM', onSigterm);
+
+  try {
+    const page = context.pages()[0] ?? (await context.newPage());
+    const targetUrl = config.courseUrl ?? ICLICKER_COURSES_URL;
+
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+
+    if (await isAuthExpired(page)) {
+      return await handleAuthExpired(page, context, config);
+    }
+
+    if (!config.courseUrl && config.courseName) {
+      const courseEl = await findCourseElement(page, config.courseName);
+      if (!courseEl) {
+        console.warn(`[attend] Course "${config.courseName}" not immediately found on dashboard.`);
+      } else {
+        await courseEl.click();
+        await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+        if (await isAuthExpired(page)) {
+          return await handleAuthExpired(page, context, config);
+        }
+      }
+    }
+
+    const startTime = Date.now();
+    const endTime = startTime + config.durationMinutes * 60_000;
+    let answeredCount = 0;
+    let answeredCurrentPoll = false;
+    let clickScheduled = false;
+
+    while (!shuttingDown && Date.now() < endTime) {
+      if (await isAuthExpired(page)) {
+        return await handleAuthExpired(page, context, config);
+      }
+
+      // 1. Check for Join / Join Session button
+      const joinBtn = await findJoinButton(page);
+      if (joinBtn) {
+        console.log('[attend] Join button detected; waiting 1.5s before clicking...');
+        await sleep(1500);
+        if (shuttingDown) break;
+        const stillVisible = await joinBtn.isVisible().catch(() => false);
+        const stillEnabled = await joinBtn.isEnabled().catch(() => false);
+        if (stillVisible && stillEnabled) {
+          await joinBtn.click();
+          console.log(`[attend] Clicked Join button at ${new Date().toISOString()}`);
+          await sleep(config.pollIntervalMs);
+          continue;
+        }
+      }
+
+      // 2. Check for MC poll buttons
+      const pollActive = await hasAnyMcButtons(page);
+      if (!pollActive) {
+        if (answeredCurrentPoll || clickScheduled) {
+          console.log('[attend] Poll closed / waiting screen detected; resetting poll state.');
+        }
+        answeredCurrentPoll = false;
+        clickScheduled = false;
+      } else if (!answeredCurrentPoll && !clickScheduled) {
+        const choiceBtn = await findChoiceButton(page, config.targetChoice);
+        if (choiceBtn) {
+          if (await isButtonSelected(choiceBtn)) {
+            console.log(
+              `[attend] Option ${config.targetChoice} is already selected; marking poll answered.`,
+            );
+            answeredCurrentPoll = true;
+          } else {
+            clickScheduled = true;
+            const delayMs = randomIntInclusive(config.minDelayMs, config.maxDelayMs);
+            console.log(
+              `[attend] Active poll detected; scheduling click on "${config.targetChoice}" in ${delayMs}ms.`,
+            );
+            await sleep(delayMs);
+
+            if (shuttingDown) break;
+
+            const attached = await choiceBtn.isVisible().catch(() => false);
+            const enabled = await choiceBtn.isEnabled().catch(() => false);
+            const alreadySelected = await isButtonSelected(choiceBtn);
+
+            if (attached && enabled && !alreadySelected) {
+              await choiceBtn.click();
+              answeredCount += 1;
+              answeredCurrentPoll = true;
+              console.log(
+                `[attend] Selected "${config.targetChoice}" at ${new Date().toISOString()} (total answered: ${answeredCount})`,
+              );
+            } else {
+              console.log('[attend] Target button disappeared or became selected before click.');
+              if (alreadySelected) {
+                answeredCurrentPoll = true;
+              }
+            }
+            clickScheduled = false;
+          }
+        }
+      }
+
+      const remaining = endTime - Date.now();
+      if (remaining <= 0 || shuttingDown) break;
+      await sleep(Math.min(config.pollIntervalMs, remaining));
+    }
+
+    await context.close().catch(() => undefined);
+    await sendDiscordAlert(
+      config.discordWebhookUrl,
+      `Finished ${courseLabel}: answered ${answeredCount} polls`,
+    );
+    console.log(`[attend] Session complete. Answered ${answeredCount} polls.`);
+    return 0;
+  } finally {
+    process.removeListener('SIGINT', onSigint);
+    process.removeListener('SIGTERM', onSigterm);
+    await context.close().catch(() => undefined);
+  }
+}
+
+const isMain =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href;
+
+if (isMain) {
+  const config = loadConfig({ requireCourse: true });
+  runAttendance(config)
+    .then((code) => {
+      process.exit(code);
+    })
+    .catch((err) => {
+      console.error('[attend] Fatal error:', err);
+      process.exit(1);
+    });
+}
