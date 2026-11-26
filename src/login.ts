@@ -20,7 +20,7 @@ async function main(): Promise<void> {
   await page.goto(ICLICKER_HOME_URL, { waitUntil: 'domcontentloaded' });
 
   console.log('[login] Complete SSO/login in the browser until you reach the courses dashboard.');
-  console.log('[login] Press ENTER in this terminal (or close the browser window) to save and exit.');
+  console.log('[login] Press ENTER in this terminal while the browser is still open to save and exit.');
 
   await new Promise<void>((resolve) => {
     let settled = false;
@@ -40,8 +40,13 @@ async function main(): Promise<void> {
     context.once('close', finish);
   });
 
+  const storageStatePath = path.join(userDataDir, 'storage-state.json');
+  await context.storageState({ path: storageStatePath }).catch((err) => {
+    console.warn('[login] Could not export storage-state.json (browser may already be closed):', err);
+  });
+
   await context.close().catch(() => undefined);
-  console.log('[login] Session state saved to disk.');
+  console.log(`[login] Session state saved to ${userDataDir} (including storage-state.json).`);
 }
 
 main().catch((err) => {

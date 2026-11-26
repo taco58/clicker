@@ -34,7 +34,7 @@ async function handleAuthExpired(
     console.error('[attend] Failed to capture auth-expired screenshot:', err);
   });
 
-  console.error(`[attend] Authentication expired. Screenshot saved to ${screenshotPath}`);
+  console.error(`[attend] Authentication expired at ${page.url()}. Screenshot saved to ${screenshotPath}`);
   await sendDiscordAlert(
     config.discordWebhookUrl,
     'iClicker session expired — re-run login and sync-auth.sh',
@@ -56,6 +56,34 @@ export async function runAttendance(config: Config): Promise<number> {
     headless: true,
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   });
+
+  const storageStatePath = path.join(config.userDataDir, 'storage-state.json');
+  if (fs.existsSync(storageStatePath)) {
+    try {
+      const raw = fs.readFileSync(storageStatePath, 'utf-8');
+      const state = JSON.parse(raw) as {
+        cookies?: Parameters<BrowserContext['addCookies']>[0];
+        origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
+      };
+      if (state.cookies && state.cookies.length > 0) {
+        await context.addCookies(state.cookies);
+      }
+      if (state.origins && state.origins.length > 0) {
+        await context.addInitScript((origins) => {
+          const match = origins.find((o) => o.origin === window.location.origin);
+          if (!match) return;
+          for (const item of match.localStorage) {
+            if (window.localStorage.getItem(item.name) === null) {
+              window.localStorage.setItem(item.name, item.value);
+            }
+          }
+        }, state.origins);
+      }
+      console.log('[attend] Loaded cross-platform storage-state.json.');
+    } catch (err) {
+      console.warn('[attend] Failed to load storage-state.json:', err);
+    }
+  }
 
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
