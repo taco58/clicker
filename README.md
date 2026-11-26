@@ -133,17 +133,18 @@ docker compose build
 
 ---
 
-### 3. Initial Auth Bootstrap & Sync
+### 3. Initial Auth Bootstrap & Re-Authentication
 
-Run the headed login script on your local machine, complete SSO/login until the courses dashboard loads, then press **Enter** (or close the browser) to flush cookies and `localStorage` to `./user-data`:
+Run the one-command re-auth helper on your local machine. It opens the browser for SSO login, auto-saves once you reach the courses dashboard, starts the Azure VM if deallocated, updates your IP in the NSG, syncs `./user-data`, and deallocates the VM again:
+
+```bash
+npm run reauth
+```
+
+Or run the steps manually:
 
 ```bash
 npm run login
-```
-
-Sync `./user-data` to the Azure VM:
-
-```bash
 ./scripts/sync-auth.sh -i ~/.ssh/iclicker_azure_key <AZURE_VM_IP>
 ```
 

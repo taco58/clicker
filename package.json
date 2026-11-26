@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc",
     "login": "tsx src/login.ts",
+    "reauth": "bash scripts/reauth.sh",
     "start": "node dist/attend.js",
     "dev": "tsx src/attend.ts",
     "test": "tsx --test tests/attend.spec.ts"
