@@ -50,7 +50,7 @@ export async function isAuthExpired(page: Page): Promise<boolean> {
  */
 export async function findCourseElement(page: Page, courseName: string): Promise<Locator | null> {
   const candidates = page.locator('a, button, [role="button"], [role="link"], .course-card');
-  const count = await candidates.count();
+  const count = await candidates.count().catch(() => 0);
   const needle = courseName.trim().toLowerCase();
 
   for (let i = 0; i < count; i++) {
@@ -70,7 +70,7 @@ export async function findCourseElement(page: Page, courseName: string): Promise
  */
 export async function findJoinButton(page: Page): Promise<Locator | null> {
   const buttons = page.locator('button, [role="button"]');
-  const count = await buttons.count();
+  const count = await buttons.count().catch(() => 0);
 
   for (let i = 0; i < count; i++) {
     const btn = buttons.nth(i);
@@ -96,7 +96,7 @@ export async function findJoinButton(page: Page): Promise<Locator | null> {
  */
 export async function hasAnyMcButtons(page: Page): Promise<boolean> {
   const buttons = page.locator('button, [role="button"]');
-  const count = await buttons.count();
+  const count = await buttons.count().catch(() => 0);
 
   for (let i = 0; i < count; i++) {
     const btn = buttons.nth(i);
@@ -119,7 +119,7 @@ export async function hasAnyMcButtons(page: Page): Promise<boolean> {
 export async function findChoiceButton(page: Page, choice: string): Promise<Locator | null> {
   const normalized = choice.trim().toUpperCase();
   const buttons = page.locator('button, [role="button"]');
-  const count = await buttons.count();
+  const count = await buttons.count().catch(() => 0);
 
   for (let i = 0; i < count; i++) {
     const btn = buttons.nth(i);
