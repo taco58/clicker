@@ -53,6 +53,27 @@ describe('iClicker attendance runner', () => {
         return;
       }
 
+      if (req.method === 'POST' && url.startsWith('/login')) {
+        res.writeHead(302, {
+          'Set-Cookie': 'auth=ok; Path=/',
+          Location: '/protected',
+        });
+        res.end();
+        return;
+      }
+
+      if (url.startsWith('/protected')) {
+        const cookie = req.headers.cookie ?? '';
+        if (!cookie.includes('auth=ok')) {
+          res.writeHead(302, { Location: '/login' });
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(mockHtml);
+        return;
+      }
+
       if (url.startsWith('/login')) {
         res.writeHead(200, { 'Content-Type': 'text/html' });
         res.end(`
@@ -97,7 +118,7 @@ describe('iClicker attendance runner', () => {
       courseName: 'CMPT 120',
       courseUrl: `${baseUrl}/course`,
       targetChoice: 'B',
-      durationMinutes: 0.15, // ~9 seconds
+      durationMinutes: 0.2, // ~12 seconds
       minDelayMs: 150,
       maxDelayMs: 350,
       pollIntervalMs: 100,
@@ -173,5 +194,30 @@ describe('iClicker attendance runner', () => {
       webhookPayloads[0].content,
       'iClicker session expired — re-run login and sync-auth.sh',
     );
+  });
+
+  it('auto-relogs in via direct credentials when auth expires and credentials are configured', async () => {
+    events = [];
+    webhookPayloads = [];
+
+    const config: Config = {
+      courseName: 'CMPT 120',
+      courseUrl: `${baseUrl}/protected`,
+      targetChoice: 'C',
+      durationMinutes: 0.2,
+      minDelayMs: 150,
+      maxDelayMs: 300,
+      pollIntervalMs: 100,
+      discordWebhookUrl: `${baseUrl}/webhook`,
+      iclickerEmail: 'student@example.com',
+      iclickerPassword: 'secret-password',
+      userDataDir: path.join(tempRoot, 'profile-relogin'),
+      logsDir: path.join(tempRoot, 'logs-relogin'),
+    };
+
+    const exitCode = await runAttendance(config);
+    assert.equal(exitCode, 0);
+    assert.equal(events.filter((e) => e.type === 'answer').length, 2);
+    assert.equal(fs.existsSync(path.join(config.userDataDir, 'storage-state.json')), true);
   });
 });

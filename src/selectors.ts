@@ -163,3 +163,56 @@ export async function isButtonSelected(locator: Locator): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Attempt a direct email/password login on the iClicker login page.
+ * Returns true if the page leaves the login state without auth-expired indicators.
+ */
+export async function attemptDirectLogin(
+  page: Page,
+  email: string,
+  password: string,
+): Promise<boolean> {
+  try {
+    const emailInput = page
+      .locator(
+        'input[type="email"], input[name*="email" i], input[id*="email" i], input[name*="username" i], input[type="text"]',
+      )
+      .first();
+
+    await emailInput.waitFor({ state: 'visible', timeout: 8000 });
+    await emailInput.fill(email);
+
+    const passwordInput = page.locator('input[type="password"]').first();
+    const passwordVisible = await passwordInput.isVisible().catch(() => false);
+    if (!passwordVisible) {
+      const nextBtn = page
+        .locator('button[type="submit"], button:has-text("Next"), button:has-text("Continue")')
+        .first();
+      if (await nextBtn.isVisible().catch(() => false)) {
+        await nextBtn.click();
+      }
+      await passwordInput.waitFor({ state: 'visible', timeout: 8000 });
+    }
+
+    await passwordInput.fill(password);
+
+    const submitBtn = page
+      .locator('button[type="submit"], button:has-text("Sign In"), button:has-text("Log In")')
+      .first();
+    await submitBtn.click();
+
+    await page
+      .waitForFunction(
+        () => !/\/(login|signin|auth)\b/i.test(window.location.href),
+        undefined,
+        { timeout: 15_000 },
+      )
+      .catch(() => undefined);
+    await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => undefined);
+
+    return !(await isAuthExpired(page));
+  } catch {
+    return false;
+  }
+}

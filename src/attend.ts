@@ -5,6 +5,7 @@ import { chromium, type BrowserContext, type Page } from 'playwright';
 import { loadConfig, type Config } from './config.js';
 import { sendDiscordAlert } from './notify.js';
 import {
+  attemptDirectLogin,
   findChoiceButton,
   findCourseElement,
   findJoinButton,
@@ -21,6 +22,39 @@ function sleep(ms: number): Promise<void> {
 
 function randomIntInclusive(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+async function tryRecoverAuth(
+  page: Page,
+  context: BrowserContext,
+  config: Config,
+): Promise<boolean> {
+  if (!config.iclickerEmail || !config.iclickerPassword) {
+    return false;
+  }
+
+  console.log('[attend] Session expired; attempting automated direct login...');
+  const loggedIn = await attemptDirectLogin(page, config.iclickerEmail, config.iclickerPassword);
+  if (!loggedIn) {
+    console.error('[attend] Automated direct login failed.');
+    return false;
+  }
+
+  const storageStatePath = path.join(config.userDataDir, 'storage-state.json');
+  await context.storageState({ path: storageStatePath }).catch((err) => {
+    console.warn('[attend] Could not save refreshed storage-state.json:', err);
+  });
+
+  const targetUrl = config.courseUrl ?? ICLICKER_COURSES_URL;
+  await page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+
+  if (await isAuthExpired(page)) {
+    return false;
+  }
+
+  console.log('[attend] Automated direct login succeeded and session refreshed.');
+  return true;
 }
 
 async function handleAuthExpired(
@@ -106,7 +140,10 @@ export async function runAttendance(config: Config): Promise<number> {
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
 
     if (await isAuthExpired(page)) {
-      return await handleAuthExpired(page, context, config);
+      const recovered = await tryRecoverAuth(page, context, config);
+      if (!recovered) {
+        return await handleAuthExpired(page, context, config);
+      }
     }
 
     if (!config.courseUrl && config.courseName) {
@@ -117,7 +154,10 @@ export async function runAttendance(config: Config): Promise<number> {
         await courseEl.click();
         await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
         if (await isAuthExpired(page)) {
-          return await handleAuthExpired(page, context, config);
+          const recovered = await tryRecoverAuth(page, context, config);
+          if (!recovered) {
+            return await handleAuthExpired(page, context, config);
+          }
         }
       }
     }
@@ -135,7 +175,10 @@ export async function runAttendance(config: Config): Promise<number> {
 
     while (!shuttingDown && Date.now() < endTime) {
       if (await isAuthExpired(page)) {
-        return await handleAuthExpired(page, context, config);
+        const recovered = await tryRecoverAuth(page, context, config);
+        if (!recovered) {
+          return await handleAuthExpired(page, context, config);
+        }
       }
 
       // 1. Check for Join / Join Session button

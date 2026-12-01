@@ -12,6 +12,8 @@ export interface Config {
   maxDelayMs: number;
   pollIntervalMs: number;
   discordWebhookUrl?: string;
+  iclickerEmail?: string;
+  iclickerPassword?: string;
   userDataDir: string;
   logsDir: string;
 }
@@ -114,6 +116,9 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     console.warn('[config] DISCORD_WEBHOOK_URL is not set; Discord notifications are disabled.');
   }
 
+  const iclickerEmail = (cli['email'] ?? env.ICLICKER_EMAIL)?.trim() || undefined;
+  const iclickerPassword = (cli['password'] ?? env.ICLICKER_PASSWORD) || undefined;
+
   const userDataDir = (cli['user-data-dir'] ?? env.USER_DATA_DIR)?.trim() || './user-data';
   const logsDir = (cli['logs-dir'] ?? env.LOGS_DIR)?.trim() || './logs';
 
@@ -126,6 +131,8 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     maxDelayMs,
     pollIntervalMs,
     discordWebhookUrl,
+    iclickerEmail,
+    iclickerPassword,
     userDataDir,
     logsDir,
   };
